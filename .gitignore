@@ -1,0 +1,11 @@
+*.csv
+*.parquet
+*.zip
+*.joblib
+*.pkl
+*.h5
+*.pt
+*.pth
+*.pyc
+__pycache__/
+.ipynb_checkpoints/
