@@ -1,151 +1,100 @@
-{
- "cells": [
-  {
-   "cell_type": "markdown",
-   "id": "889e7c4b-dacb-4f37-8451-c1df08b407a6",
-   "metadata": {},
-   "source": [
-    "# FUNKCJE POMOCNICZE"
-   ]
-  },
-  {
-   "cell_type": "code",
-   "execution_count": 20,
-   "id": "3a221eeb-c109-407c-95f3-f1b3c73b2710",
-   "metadata": {},
-   "outputs": [
-    {
-     "name": "stdout",
-     "output_type": "stream",
-     "text": [
-      "Overwriting utils.py\n"
-     ]
+import os, gc, sys, psutil, json, uuid
+from datetime import datetime, timezone
+import numpy as np
+import pandas as pd
+import pyarrow.parquet as pq
+
+wyniki_benchmarku = []
+
+def stan_pamieci(etykieta=""):
+    rss = psutil.Process(os.getpid()).memory_info().rss / (1024 ** 2)
+    tag = f"[{etykieta}] " if etykieta else ""
+    print(f"{tag}RAM: {rss:,.1f} MB")
+    return rss
+
+def pomiar_ram_i_rozmiar(df=None, sciezka_pliku=None, etykieta=""):
+    rss = stan_pamieci(etykieta)
+    if df is not None:
+        print(f"DF: {df.memory_usage(deep=True).sum() / (1024 ** 2):,.1f} MB | {df.shape}")
+    if sciezka_pliku and os.path.exists(sciezka_pliku):
+        print(f"Plik: {os.path.getsize(sciezka_pliku) / (1024 ** 2):,.2f} MB")
+    return rss
+
+def weryfikuj_parquet(sciezka_parquet):
+    if not os.path.exists(sciezka_parquet):
+        print(f"Brak pliku: {sciezka_parquet}")
+        return False
+    meta = pq.read_metadata(sciezka_parquet)
+    schema = pq.read_schema(sciezka_parquet)
+    rozmiar = os.path.getsize(sciezka_parquet) / (1024 ** 2)
+    print(f"{sciezka_parquet} | {rozmiar:,.2f} MB | {meta.num_rows:,} wierszy | {meta.num_columns} kol.")
+    for f in schema:
+        print(f"  - {f.name}: {f.type}")
+    return True
+
+def zarejestruj_wynik(silnik, zadanie, czas_s, rss_mb, rozmiar_dysku_mb=None, uwagi=""):
+    rekord = {
+        "silnik": silnik,
+        "zadanie": zadanie,
+        "czas_s": round(float(czas_s), 3),
+        "rss_mb": round(float(rss_mb), 1),
+        "rozmiar_dysku_mb": round(float(rozmiar_dysku_mb), 2) if rozmiar_dysku_mb is not None else np.nan,
+        "uwagi": uwagi,
     }
-   ],
-   "source": [
-    "%%writefile utils.py\n",
-    "import os\n",
-    "import psutil\n",
-    "import gc\n",
-    "import sys\n",
-    "import numpy as np\n",
-    "import pandas as pd\n",
-    "import pyarrow.parquet as pq\n",
-    "\n",
-    "wyniki_benchmarku = []\n",
-    "\n",
-    "\n",
-    "def stan_pamieci(etykieta=\"\"):\n",
-    "    rss_bajty = psutil.Process(os.getpid()).memory_info().rss\n",
-    "    rss_mb = rss_bajty / (1024 ** 2)\n",
-    "    prefiks = f\"[{etykieta}] \" if etykieta else \"\"\n",
-    "    print(f\"{prefiks}RAM (RSS): {rss_mb:,.1f} MB\")\n",
-    "    return rss_mb\n",
-    "\n",
-    "\n",
-    "def raport_ram_i_rozmiaru(df=None, sciezka_pliku=None, etykieta=\"\"):\n",
-    "    rss_mb = stan_pamieci(etykieta)\n",
-    "    if df is not None:\n",
-    "        df_mb = df.memory_usage(deep=True).sum() / (1024 ** 2)\n",
-    "        print(f\"Rozmiar DataFrame w RAM: {df_mb:,.1f} MB | Kształt: {df.shape}\")\n",
-    "    if sciezka_pliku and os.path.exists(sciezka_pliku):\n",
-    "        plik_mb = os.path.getsize(sciezka_pliku) / (1024 ** 2)\n",
-    "        print(f\"Plik na dysku ({sciezka_pliku}): {plik_mb:,.2f} MB\")\n",
-    "    return rss_mb\n",
-    "\n",
-    "\n",
-    "def weryfikuj_parquet(sciezka_parquet):\n",
-    "    if not os.path.exists(sciezka_parquet):\n",
-    "        print(f\"Brak pliku: {sciezka_parquet}\")\n",
-    "        return False\n",
-    "    rozmiar_mb = os.path.getsize(sciezka_parquet) / (1024 ** 2)\n",
-    "    meta = pq.read_metadata(sciezka_parquet)\n",
-    "    schemat = pq.read_schema(sciezka_parquet)\n",
-    "    print(f\"Plik: {sciezka_parquet} | Rozmiar: {rozmiar_mb:,.2f} MB\")\n",
-    "    print(f\"Wiersze: {meta.num_rows:,} | Kolumny: {meta.num_columns}\")\n",
-    "    for pole in schemat:\n",
-    "        print(f\"  - {pole.name}: {pole.type}\")\n",
-    "    return True\n",
-    "\n",
-    "\n",
-    "def zarejestruj_wynik(silnik, zadanie, czas_s, rss_mb, rozmiar_dysku_mb=None, uwagi=\"\"):\n",
-    "    rekord = {\n",
-    "        \"silnik\": silnik,\n",
-    "        \"zadanie\": zadanie,\n",
-    "        \"czas_s\": round(float(czas_s), 3),\n",
-    "        \"rss_mb\": round(float(rss_mb), 1),\n",
-    "        \"rozmiar_dysku_mb\": round(float(rozmiar_dysku_mb), 2) if rozmiar_dysku_mb is not None else np.nan,\n",
-    "        \"uwagi\": uwagi,\n",
-    "    }\n",
-    "    wyniki_benchmarku.append(rekord)\n",
-    "    return rekord\n",
-    "\n",
-    "\n",
-    "def tabela_wynikow():\n",
-    "    if not wyniki_benchmarku:\n",
-    "        return pd.DataFrame(columns=[\"silnik\", \"zadanie\", \"czas_s\", \"rss_mb\", \"rozmiar_dysku_mb\", \"uwagi\"])\n",
-    "    return pd.DataFrame(wyniki_benchmarku)\n",
-    "\n",
-    "\n",
-    "def reset_pamieci(*nazwy_zmiennych: str, spark=None, etykieta: str = \"Reset RAM\"):\n",
-    "  rss_przed = stan_pamieci(f\"{etykieta} — przed\")\n",
-    "\n",
-    "  if spark is not None:\n",
-    "    try:\n",
-    "      spark.stop()\n",
-    "      print(\"Zatrzymano SparkSession\")\n",
-    "    except Exception as exc:\n",
-    "      print(f\"Uwaga przy zatrzymywaniu SparkSession: {exc}\")\n",
-    "\n",
-    "  ns = sys._getframe(1).f_globals\n",
-    "  usuniete = []\n",
-    "  for nazwa in nazwy_zmiennych:\n",
-    "    if nazwa in ns:\n",
-    "      del ns[nazwa]\n",
-    "      usuniete.append(nazwa)\n",
-    "\n",
-    "  if usuniete:\n",
-    "    print(f\"Usunięto zmienne: {', '.join(usuniete)}\")\n",
-    "\n",
-    "  get_ip = ns.get(\"get_ipython\")\n",
-    "  ip = get_ip() if callable(get_ip) else None\n",
-    "  if ip is not None and hasattr(ip, \"user_ns\"):\n",
-    "    for hist_var in (\"_\", \"__\", \"___\"):\n",
-    "      if hist_var in ip.user_ns:\n",
-    "        ip.user_ns[hist_var] = \"\"\n",
-    "    out_dict = ip.user_ns.get(\"Out\")\n",
-    "    if isinstance(out_dict, dict):\n",
-    "      out_dict.clear()\n",
-    "\n",
-    "  zebrane = gc.collect()\n",
-    "  rss_po = psutil.Process(os.getpid()).memory_info().rss / (1024**2)\n",
-    "  print(\n",
-    "      f\"[{etykieta} — po] RAM (RSS): {rss_po:,.1f} MB \"\n",
-    "      f\"({rss_po / 1024:.2f} GB) | Różnica: {rss_po - rss_przed:+.1f} MB | GC: {zebrane}\"\n",
-    "  )\n",
-    "  return rss_po"
-   ]
-  }
- ],
- "metadata": {
-  "kernelspec": {
-   "display_name": "Python 3 (ipykernel)",
-   "language": "python",
-   "name": "python3"
-  },
-  "language_info": {
-   "codemirror_mode": {
-    "name": "ipython",
-    "version": 3
-   },
-   "file_extension": ".py",
-   "mimetype": "text/x-python",
-   "name": "python",
-   "nbconvert_exporter": "python",
-   "pygments_lexer": "ipython3",
-   "version": "3.14.9"
-  }
- },
- "nbformat": 4,
- "nbformat_minor": 5
-}
+    wyniki_benchmarku.append(rekord)
+    return rekord
+
+def zapisz_wyniki_csv(sciezka="wyniki/benchmark.csv"):
+    os.makedirs(os.path.dirname(sciezka), exist_ok=True)
+    df = tabela_wynikow()
+    istnieje = os.path.exists(sciezka)
+    df.to_csv(sciezka, mode="a", header=not istnieje, index=False)
+
+def zapisz_wyniki_jsonl(sciezka="wyniki/pandas.jsonl", run_id=None):
+    os.makedirs(os.path.dirname(sciezka), exist_ok=True)
+    run_id = run_id or uuid.uuid4().hex[:8]
+    ts = datetime.now(timezone.utc).isoformat()
+    with open(sciezka, "a", encoding="utf-8") as f:
+        for r in wyniki_benchmarku:
+            rekord = {**r, "run_id": run_id, "timestamp": ts}
+            f.write(json.dumps(rekord, ensure_ascii=False) + "\n")
+            
+def tabela_wynikow():
+    cols = ["silnik", "zadanie", "czas_s", "rss_mb", "rozmiar_dysku_mb", "uwagi"]
+    return pd.DataFrame(wyniki_benchmarku, columns=cols) if wyniki_benchmarku else pd.DataFrame(columns=cols)
+
+def reset_pamieci(*nazwy_zmiennych, spark=None, duck_con=None, etykieta="Reset RAM"):
+    przed = stan_pamieci(f"{etykieta} przed")
+
+    if spark is not None:
+        try:
+            spark.stop()
+        except Exception as e:
+            print("Spark stop:", e)
+    if duck_con is not None:
+        try:
+            duck_con.close()
+        except Exception as e:
+            print("DuckDB close:", e)
+
+    ns = sys._getframe(1).f_globals
+    usuniete = [n for n in nazwy_zmiennych if n in ns]
+    for n in usuniete:
+        del ns[n]
+    if usuniete:
+        print("Usunięto:", ", ".join(usuniete))
+
+    ip = ns.get("get_ipython")
+    shell = ip() if callable(ip) else None
+    if shell is not None and hasattr(shell, "user_ns"):
+        for k in ("_", "__", "___"):
+            if k in shell.user_ns:
+                shell.user_ns[k] = ""
+        out = shell.user_ns.get("Out")
+        if isinstance(out, dict):
+            out.clear()
+
+    gc.collect()
+    po = stan_pamieci(f"{etykieta} po")
+    print(f"Róznica RAM: {po - przed:+.1f} MB")
+    return po
